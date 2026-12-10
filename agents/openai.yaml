@@ -1,0 +1,4 @@
+interface:
+  display_name: "Stack Antigravity 插件工厂"
+  icon_small: "./assets/stack-symbol.svg"
+  icon_large: "./assets/stack-logo.png"
