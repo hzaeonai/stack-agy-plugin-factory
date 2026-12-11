@@ -28,7 +28,7 @@
 - [ ] `npm test` 全绿（含协议子进程测试）
 - [ ] `npm run smoke` 对真实本机数据只读通过
 - [ ] `./install.sh` 成功并通过启动器自检
-- [ ] 重启 MCP（`RefreshMcpServers`，server 名为 `<插件>_<短名>`）后，**真实打开面板**确认渲染与交互（用 browser/截图技能，不能只靠单测）
+- [ ] 重启 MCP（`RefreshMcpServers`，server 名为 `<插件>_<短名>`）后，**真实打开面板**确认渲染与交互。可在浏览器打开的预览用 ego-browser 技能（Ego Lite）截图；宿主内嵌面板在实际宿主中验收
 - [ ] 重新跑内置 `plugin` 技能 Step 0 清单，确认插件及其工具出现
 
 ## 常见坑
