@@ -1,5 +1,6 @@
 ---
 name: stack-agy-plugin-factory
+compatibility: 面向 Antigravity。生成需 Python 3，构建需 Node.js 22+，宿主验收需实际插件环境。
 description: 从零制作 Antigravity 插件的通用流程、工程结构、视觉规范与可运行脚手架（MCP App 可视化面板 + 可选 Hook + 可选 Skill + 本地数据 + 测试 + install.sh）。用户说"做个 Antigravity 插件""给插件加设置面板/看板/Hook""新建 MCP App"时使用。
 ---
 
@@ -9,18 +10,20 @@ description: 从零制作 Antigravity 插件的通用流程、工程结构、视
 
 > 平台机制（`plugin.json` 字段、`_meta` 入口、CSP、生命周期、`RefreshMcpServers`）以 Antigravity 内置技能 `plugin` 与 `mcp-app-development` 为准（若当前环境存在则先读）；本技能负责"怎么组织、怎么做得稳、做得好看"。
 
-## 流程（按序，不跳步）
+## 按交付范围执行
 
-1. **对齐需求（最多问 3 个）**：解决什么问题；需要哪些形态——面板（侧栏 `aux_pane` / 整页 `global` / 对话内 inline）、Hook（`PreInvocation` / `Stop`）、对话内 Skill；有无外部 API/密钥；是否需要本地持久数据。能推断的不要问。
+只讨论方案时给出选型与理由。生成骨架时用脚手架并验证生成物。完整插件按下列步骤构建与验收。安装、挂载和重启须在已授权的目标环境进行。缺少宿主时可交付本地构建与测试结果，标明未完成的宿主验收。
+
+1. **只澄清影响实现或授权的问题**：解决什么问题；需要哪些形态——面板（侧栏 `aux_pane` / 整页 `global` / 对话内 inline）、Hook（`PreInvocation` / `Stop`）、对话内 Skill；有无外部 API/密钥；是否需要本地持久数据。能推断的不要问。
 2. **选型**（见下表）并一句话告知用户。
-3. **命名**：小写 kebab-case；先查已安装插件，确保 `name` 与 MCP server 名不冲突（全局唯一，冲突者被静默丢弃）。
+3. **命名**：小写 kebab-case；先查已安装插件，确保 `name` 与 MCP server 名不冲突。无法读取目标环境时列为安装前核验项。
 4. **脚手架**：
    ```bash
    python3 <本技能目录>/scripts/scaffold.py <插件名> --dir <父目录> [--hook] [--skill] [--author 名]
    ```
    生成可直接构建、测试、挂载的仓库骨架（需 Node 22+、Python 3）。
 5. **实现**：先服务端（存储 → 工具），再前端，最后 Hook/Skill。遵守 `references/engineering.md`、`references/design.md`。
-6. **验证**：`references/checklist.md` 全部勾完才交付（构建、测试、冒烟、挂载、重启 MCP、真实打开面板看渲染）。
+6. **验证**：按 `references/checklist.md` 核对本次范围，完整验收须覆盖以下事项（构建、测试、冒烟、挂载、重启 MCP、真实打开面板看渲染）。
 7. **文档**：README 至少含价值主张、安装、入口位置、截图、隐私说明、许可证。
 8. **交付**：说明插件位置、入口、已验证项与未验证项。
 
