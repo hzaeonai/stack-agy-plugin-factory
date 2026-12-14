@@ -350,6 +350,8 @@ F["web/package.json"] = """{
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "ui:install": "playwright install --only-shell chromium",
+    "test:ui": "playwright test",
     "typecheck": "tsc --noEmit -p .",
     "build": "npm run typecheck && vite build && mv ../plugin/dist/index.html ../plugin/dist/app.html"
   },
@@ -360,6 +362,7 @@ F["web/package.json"] = """{
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.0",
     "@types/react": "^19.0.8",
     "@types/react-dom": "^19.0.3",
     "@vitejs/plugin-react": "^4.3.4",
@@ -467,7 +470,9 @@ export function strings(locale: Locale) {
 
 F["web/src/main.tsx"] = """import { createRoot } from 'react-dom/client';
 import { App as McpApp, applyDocumentTheme, applyHostStyleVariables } from '@modelcontextprotocol/ext-apps';
-import { UI, type PageRequest } from './App';
+import { UI } from './App';
+import { PanelCard, PanelShell } from './ui/Panel';
+import type { PageRequest } from './ui/usePanelNavigation';
 import { resolveLocale, strings } from './i18n';
 import './styles/global.css';
 
@@ -502,7 +507,7 @@ const t = strings(initialLocale);
 document.documentElement.lang = initialLocale;
 systemTheme.addEventListener('change', applyHost);
 applyHost();
-root.render(<main className="app-shell"><div className="card muted" role="status">{t.connecting}</div></main>);
+root.render(<PanelShell><PanelCard className="muted" role="status">{t.connecting}</PanelCard></PanelShell>);
 
 // Register notifications before connecting.
 app.ontoolinput = ({ arguments: args }) => requestPage(args?.tab);
@@ -514,39 +519,53 @@ app.connect().then(() => {
   applyHost();
   render();
 }).catch(() => {
-  root.render(<main className="app-shell"><div className="card danger" role="alert">{t.connectError}</div></main>);
+  root.render(<PanelShell><PanelCard className="danger" role="alert">{t.connectError}</PanelCard></PanelShell>);
 });
 """
 
-F["web/src/App.tsx"] = """import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { App } from '@modelcontextprotocol/ext-apps';
-import { ChevronLeft, RefreshCw, Settings } from 'lucide-react';
-import { languageLabels, languages, resolveLocale, strings, type Language } from './i18n';
+F["web/src/ui/Panel.tsx"] = """import type { ComponentPropsWithRef, ReactNode } from 'react';
+import type { LucideIcon } from 'lucide-react';
+
+type SectionProps = ComponentPropsWithRef<'section'>;
+type ActionProps = ComponentPropsWithRef<'button'> & { icon?: LucideIcon };
+
+export function PanelShell({ className = '', ...props }: ComponentPropsWithRef<'main'>) {
+  return <main className={`app-shell ${className}`.trim()} {...props} />;
+}
+
+export function PanelHeader({ heading, actions }: { heading?: ReactNode; actions?: ReactNode }) {
+  return (
+    <header className="top-header">
+      {heading}
+      {actions && <div className="header-actions">{actions}</div>}
+    </header>
+  );
+}
+
+export function PanelCard({ className = '', ...props }: SectionProps) {
+  return <section className={`card ${className}`.trim()} {...props} />;
+}
+
+export function PanelAction({ icon: Icon, className = '', children, ...props }: ActionProps) {
+  return (
+    <button type="button" className={`btn subtle ${className}`.trim()} {...props}>
+      {Icon && <Icon size={13} aria-hidden="true" />}{children}
+    </button>
+  );
+}
+"""
+
+F["web/src/ui/usePanelNavigation.ts"] = """import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 type Page = 'home' | 'settings';
 export type PageRequest = { page: Page };
-type Props = { app: App; hostedPane: boolean; hostLocale?: string; requestedPage?: PageRequest };
-type Snapshot = { settings: { language: Language }; generatedAtMs: number };
-type LoadState = { loading: boolean; error: boolean; data: Snapshot | null };
-type SaveState = 'idle' | 'pending' | 'saved' | 'error';
 
-function readLanguage(value: unknown): Language {
-  return languages.find((language) => language === value) ?? 'auto';
-}
-
-export function UI({ app, hostedPane, hostLocale, requestedPage }: Props) {
+export function usePanelNavigation(requestedPage?: PageRequest) {
   const [page, setPage] = useState<Page>(requestedPage?.page ?? 'home');
-  const [state, setState] = useState<LoadState>({ loading: true, error: false, data: null });
-  const [saveState, setSaveState] = useState<SaveState>('idle');
   const settingsTrigger = useRef<HTMLButtonElement>(null);
   const settingsHeading = useRef<HTMLHeadingElement>(null);
   const previousPage = useRef<Page>('home');
   const overviewScroll = useRef(0);
-  const language = readLanguage(state.data?.settings?.language);
-  const locale = resolveLocale(language, hostLocale);
-  const t = strings(locale);
-
-  useEffect(() => { document.documentElement.lang = locale; }, [locale]);
 
   const openPage = useCallback((next: Page) => {
     if (next === 'settings' && previousPage.current === 'home') overviewScroll.current = window.scrollY;
@@ -568,6 +587,36 @@ export function UI({ app, hostedPane, hostLocale, requestedPage }: Props) {
       settingsTrigger.current?.focus({ preventScroll: true });
     }
   }, [page]);
+
+  return { page, openPage, settingsTrigger, settingsHeading };
+}
+"""
+
+F["web/src/App.tsx"] = """import { useCallback, useEffect, useState } from 'react';
+import type { App } from '@modelcontextprotocol/ext-apps';
+import { ChevronLeft, RefreshCw, Settings } from 'lucide-react';
+import { languageLabels, languages, resolveLocale, strings, type Language } from './i18n';
+import { PanelAction, PanelCard, PanelHeader, PanelShell } from './ui/Panel';
+import { usePanelNavigation, type PageRequest } from './ui/usePanelNavigation';
+
+type Props = { app: App; hostedPane: boolean; hostLocale?: string; requestedPage?: PageRequest };
+type Snapshot = { settings: { language: Language }; generatedAtMs: number };
+type LoadState = { loading: boolean; error: boolean; data: Snapshot | null };
+type SaveState = 'idle' | 'pending' | 'saved' | 'error';
+
+function readLanguage(value: unknown): Language {
+  return languages.find((language) => language === value) ?? 'auto';
+}
+
+export function UI({ app, hostedPane, hostLocale, requestedPage }: Props) {
+  const { page, openPage, settingsTrigger, settingsHeading } = usePanelNavigation(requestedPage);
+  const [state, setState] = useState<LoadState>({ loading: true, error: false, data: null });
+  const [saveState, setSaveState] = useState<SaveState>('idle');
+  const language = readLanguage(state.data?.settings?.language);
+  const locale = resolveLocale(language, hostLocale);
+  const t = strings(locale);
+
+  useEffect(() => { document.documentElement.lang = locale; }, [locale]);
 
   const load = useCallback(async () => {
     setState((current) => ({ ...current, loading: true, error: false }));
@@ -599,25 +648,20 @@ export function UI({ app, hostedPane, hostLocale, requestedPage }: Props) {
   const loadError = state.error && (
     <div className="status-row">
       <p role="alert" className="danger">{t.loadError}</p>
-      <button type="button" className="btn subtle" onClick={() => void load()} disabled={saveState === 'pending'}>{t.retry}</button>
+      <PanelAction onClick={() => void load()} disabled={saveState === 'pending'}>{t.retry}</PanelAction>
     </div>
   );
 
   return (
-    <main className="app-shell" aria-label="__TITLE__">
+    <PanelShell aria-label="__TITLE__">
       <div hidden={page !== 'home'}>
-        <header className="top-header">
-          {!hostedPane && <h1 className="brand-title">__TITLE__</h1>}
-          <div className="header-actions">
-            <button type="button" className="btn subtle" onClick={() => void load()} disabled={state.loading || saveState === 'pending'}>
-              <RefreshCw size={13} aria-hidden="true" />{state.loading ? t.refreshing : t.refresh}
-            </button>
-            <button type="button" className="btn subtle" ref={settingsTrigger} onClick={() => openPage('settings')}>
-              <Settings size={13} aria-hidden="true" />{t.settings}
-            </button>
-          </div>
-        </header>
-        <section className="card" aria-labelledby="status-heading">
+        <PanelHeader heading={!hostedPane && <h1 className="brand-title">__TITLE__</h1>} actions={<>
+          <PanelAction icon={RefreshCw} onClick={() => void load()} disabled={state.loading || saveState === 'pending'}>
+            {state.loading ? t.refreshing : t.refresh}
+          </PanelAction>
+          <PanelAction icon={Settings} ref={settingsTrigger} onClick={() => openPage('settings')}>{t.settings}</PanelAction>
+        </>} />
+        <PanelCard aria-labelledby="status-heading">
           <h2 id="status-heading">{t.status}</h2>
           {state.loading && !state.data && <p role="status" className="muted">{t.loading}</p>}
           {loadError}
@@ -626,19 +670,13 @@ export function UI({ app, hostedPane, hostLocale, requestedPage }: Props) {
               dateStyle: 'medium', timeStyle: 'short'
             }).format(state.data.generatedAtMs)}</dd></dl>
           ) : !state.loading && !state.error && <p className="muted">{t.empty}</p>}
-        </section>
+        </PanelCard>
       </div>
       {page === 'settings' && (
         <section aria-labelledby="settings-heading">
-          <header className="top-header">
-            <h2 id="settings-heading" tabIndex={-1} ref={settingsHeading}>{t.settings}</h2>
-            <div className="header-actions">
-              <button type="button" className="btn subtle" onClick={() => openPage('home')}>
-                <ChevronLeft size={13} aria-hidden="true" />{t.back}
-              </button>
-            </div>
-          </header>
-          <div className="card">
+          <PanelHeader heading={<h2 id="settings-heading" tabIndex={-1} ref={settingsHeading}>{t.settings}</h2>}
+            actions={<PanelAction icon={ChevronLeft} onClick={() => openPage('home')}>{t.back}</PanelAction>} />
+          <PanelCard>
             {loadError}
             <div className="status-row">
               <div className="setting-label">
@@ -658,10 +696,10 @@ export function UI({ app, hostedPane, hostLocale, requestedPage }: Props) {
             {saveState === 'pending' && <p role="status" className="muted">{t.saving}</p>}
             {saveState === 'saved' && <p role="status" className="muted">{t.saved}</p>}
             {saveState === 'error' && <p role="alert" className="danger">{t.saveError}</p>}
-          </div>
+          </PanelCard>
         </section>
       )}
-    </main>
+    </PanelShell>
   );
 }
 """
@@ -721,7 +759,7 @@ html, body {
   margin-bottom: 20px;
 }
 .header-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; justify-content: flex-end; }
-.brand-title, h2 { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.brand-title, .top-header h2, .card h2 { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 .card {
   background: var(--bg-card);
   border: 1px solid var(--border-color);
@@ -777,6 +815,270 @@ select {
 @media (prefers-reduced-motion: reduce) {
   .btn { transition: none; }
 }
+"""
+
+F["web/playwright.config.mjs"] = """import { defineConfig } from '@playwright/test';
+
+export default defineConfig({
+  testDir: './ui-tests',
+  workers: 2,
+  forbidOnly: Boolean(process.env.CI),
+  timeout: 15_000,
+  use: { browserName: 'chromium', headless: true }
+});
+"""
+
+F["web/ui-tests/mock-host.mjs"] = r"""import { readFile, mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { handleToolCall } from '../../plugin/server/index.mjs';
+import { createStore } from '../../plugin/server/store.mjs';
+
+// Local MCP Apps fixture. It exercises the generated tools using a fresh data directory for each test.
+const fixture = `<!doctype html>
+<meta charset="utf-8">
+<title>MCP App test host</title>
+<style>
+  body { margin: 0; }
+  h1 { margin: 0; font: 20px system-ui; }
+  iframe { display: block; width: 100%; height: calc(100dvh - 28px); border: 0; }
+</style>
+<h1 id="host-title" hidden>__TITLE__</h1>
+<iframe title="Plugin panel"></iframe>
+<script>
+const frame = document.querySelector('iframe');
+const params = new URLSearchParams(location.search);
+const inline = params.get('mode') === 'inline';
+if (!inline) document.querySelector('#host-title').hidden = false;
+const post = (msg) => frame.contentWindow.postMessage({jsonrpc: '2.0', ...msg}, location.origin);
+const notify = (method, params) => post({method, params});
+let failingTool;
+window.mockHost = {
+  setContext: (context) => notify('ui/notifications/host-context-changed', context),
+  failNext: (name) => { failingTool = name; },
+  newSettingsInput: () => notify('ui/notifications/tool-input', {arguments: {tab: 'settings'}})
+};
+window.addEventListener('message', async ({source, origin, data}) => {
+  if (source !== frame.contentWindow || origin !== location.origin || data?.jsonrpc !== '2.0') return;
+  if (data.method === 'ui/initialize') {
+    post({id: data.id, result: {
+      protocolVersion: data.params.protocolVersion,
+      hostInfo: {name: 'Antigravity', version: '2.40.0'},
+      hostCapabilities: {serverTools: {}},
+      hostContext: {locale: 'en', ...(inline ? {containerDimensions: {width: frame.clientWidth}} : {})}
+    }});
+  } else if (data.method === 'ui/notifications/initialized' && params.has('settings')) {
+    const result = await (await fetch('/tools', {
+      method: 'POST', body: JSON.stringify({name: 'open___SHORTSNAKE__', arguments: {tab: 'settings'}})
+    })).json();
+    notify('ui/notifications/tool-result', result);
+  } else if (data.method === 'tools/call') {
+    if (failingTool === data.params.name) {
+      failingTool = undefined;
+      post({id: data.id, result: {isError: true, content: [{type: 'text', text: 'Test tool failure'}]}});
+      return;
+    }
+    try {
+      const response = await fetch('/tools', {method: 'POST', body: JSON.stringify(data.params)});
+      if (!response.ok) throw new Error('Fixture request failed');
+      post({id: data.id, result: await response.json()});
+    } catch {
+      post({id: data.id, error: {code: -32603, message: 'Fixture request failed'}});
+    }
+  }
+});
+frame.src = '/app.html';
+</script>`;
+
+export async function startHost() {
+  const appHtml = await readFile(new URL('../../plugin/dist/app.html', import.meta.url))
+    .catch((error) => {
+      if (error.code !== 'ENOENT') throw error;
+      throw new Error('Build the production panel first with npm run build.');
+    });
+  const dataDir = await mkdtemp(join(tmpdir(), 'agy-panel-test-'));
+  const ctx = { store: createStore(dataDir) };
+  const server = createServer(async (req, res) => {
+    try {
+      const path = new URL(req.url, 'http://localhost').pathname;
+      if (req.method === 'GET' && path === '/') {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(fixture);
+      } else if (req.method === 'GET' && path === '/app.html') {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(appHtml);
+      } else if (req.method === 'POST' && path === '/tools') {
+        let body = '';
+        for await (const part of req) body += part;
+        const { name, arguments: args } = JSON.parse(body);
+        const result = await handleToolCall(name, args, ctx);
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(result));
+      } else res.writeHead(404).end();
+    } catch {
+      res.writeHead(500).end();
+    }
+  });
+  try {
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', resolve);
+    });
+  } catch (error) {
+    await rm(dataDir, {recursive: true, force: true});
+    throw error;
+  }
+  return {
+    url: 'http://127.0.0.1:' + server.address().port,
+    async close() {
+      await new Promise(resolve => {
+        server.close(resolve);
+        server.closeAllConnections();
+      });
+      await rm(dataDir, {recursive: true, force: true});
+    }
+  };
+}
+"""
+
+F["web/ui-tests/panel.spec.mjs"] = """import { test as base, expect } from '@playwright/test';
+import { startHost } from './mock-host.mjs';
+
+const test = base.extend({
+  host: async ({}, use) => {
+    const host = await startHost();
+    try { await use(host.url); }
+    finally { await host.close(); }
+  }
+});
+
+const panel = (page) => page.frameLocator('iframe[title="Plugin panel"]');
+const status = (app) => app.getByText('Last refreshed', {exact: true});
+
+async function expectFullWidth(app, card, width) {
+  const gutter = width <= 520 ? 14 : 16;
+  await expect(card).toBeVisible();
+  await expect(card).toHaveCSS('border-top-left-radius', '16px');
+  const metrics = await card.evaluate((el) => {
+    const { left, right } = el.getBoundingClientRect();
+    const root = el.ownerDocument.documentElement;
+    return { left, right, width: root.clientWidth, viewport: el.ownerDocument.defaultView.innerWidth, scrollWidth: root.scrollWidth };
+  });
+  expect(metrics.viewport, 'iframe viewport').toBe(width);
+  expect(metrics.left, 'panel left gutter').toBeCloseTo(gutter, 0);
+  expect(metrics.width - metrics.right, 'panel right gutter').toBeCloseTo(gutter, 0);
+  expect(metrics.scrollWidth, 'horizontal overflow').toBeLessThanOrEqual(metrics.width + 1);
+  const toolbar = await app.getByRole('main').locator('.top-header:visible').boundingBox();
+  const bounds = await card.boundingBox();
+  expect(toolbar.x, 'toolbar and card left edges').toBeCloseTo(bounds.x, 0);
+  expect(toolbar.width, 'toolbar and card widths').toBeCloseTo(bounds.width, 0);
+}
+
+async function expectAction(button) {
+  await expect(button).toBeVisible();
+  await expect(button).toHaveCSS('height', '32px');
+  await expect(button).toHaveCSS('border-top-left-radius', '999px');
+  await expect(button.locator('svg')).toHaveAttribute('width', '13');
+  await expect(button.locator('svg')).toHaveAttribute('aria-hidden', 'true');
+}
+
+for (const width of [320, 390, 1164, 2560]) {
+  test('overview and settings fill the panel at ' + width + ' px', async ({page, host}) => {
+    await page.setViewportSize({width, height: 480});
+    await page.goto(host + '/?mode=' + (width <= 390 ? 'aux' : 'global'));
+    const app = panel(page);
+    await expect(status(app)).toBeVisible();
+    await expect(page.getByRole('heading', {name: '__TITLE__', exact: true})).toHaveCount(1);
+    await expect(app.getByRole('heading', {level: 1})).toHaveCount(0);
+    const card = app.getByRole('region', {name: 'Panel status'});
+    await expectFullWidth(app, card, width);
+    const settings = app.getByRole('button', {name: 'Settings', exact: true});
+    await expectAction(settings);
+    await expectAction(app.getByRole('button', {name: 'Refresh', exact: true}));
+    await settings.click();
+    await expect(app.getByRole('heading', {name: 'Settings', exact: true})).toBeFocused();
+    const back = app.getByRole('button', {name: 'Back to overview'});
+    await expectAction(back);
+    await expectFullWidth(app, app.getByRole('region', {name: 'Settings', exact: true}).locator('.card'), width);
+    await back.click();
+    await expect(settings).toBeFocused();
+    await expect(status(app)).toBeVisible();
+  });
+}
+
+test('inline title and theme follow the host, with a system fallback', async ({page, host}) => {
+  await page.emulateMedia({colorScheme: 'dark'});
+  await page.goto(host + '/?mode=inline');
+  const app = panel(page);
+  const document = app.locator('html');
+  const card = app.getByRole('region', {name: 'Panel status'});
+  await expect(app.getByRole('heading', {level: 1, name: '__TITLE__', exact: true})).toHaveCount(1);
+  await expect(app.locator('script[src], link[rel="stylesheet"]')).toHaveCount(0);
+  await expect(document).toHaveAttribute('data-theme', 'dark');
+  await expect(card).toHaveCSS('background-color', 'rgb(23, 26, 33)');
+  await page.evaluate(() => window.mockHost.setContext({
+    theme: 'light', styles: {variables: {'--color-background-secondary': '#eeeef4'}}
+  }));
+  await expect(document).toHaveAttribute('data-theme', 'light');
+  await expect(card).toHaveCSS('background-color', 'rgb(238, 238, 244)');
+  await page.evaluate(() => window.mockHost.setContext({theme: 'dark'}));
+  await expect(document).toHaveAttribute('data-theme', 'dark');
+  await expect(document).toHaveCSS('color-scheme', 'dark');
+});
+
+test('settings keeps the overview mounted and restores scroll and keyboard focus', async ({page, host}) => {
+  await page.goto(host);
+  const app = panel(page);
+  const card = app.getByRole('region', {name: 'Panel status'});
+  const original = await card.elementHandle();
+  await original.evaluate((el) => { el.style.minHeight = '1600px'; });
+  const scroll = () => app.locator('html').evaluate((el) => el.ownerDocument.defaultView.scrollY);
+  await card.evaluate((el) => el.ownerDocument.defaultView.scrollTo(0, 240));
+  await expect.poll(scroll).toBe(240);
+  await page.evaluate(() => window.mockHost.newSettingsInput());
+  const heading = app.getByRole('heading', {name: 'Settings', exact: true});
+  await expect(heading).toBeFocused();
+  await expect.poll(scroll).toBe(0);
+  await page.keyboard.press('Tab');
+  const back = app.getByRole('button', {name: 'Back to overview'});
+  await expect(back).toBeFocused();
+  await expect(back).toHaveCSS('outline-width', '2px');
+  await expect(back).toHaveCSS('outline-style', 'solid');
+  await page.keyboard.press('Enter');
+  await expect(app.getByRole('button', {name: 'Settings', exact: true})).toBeFocused();
+  await expect.poll(scroll).toBe(240);
+  expect(await original.evaluate((el) => el.isConnected)).toBe(true);
+  await original.dispose();
+});
+
+test('settings deep link reports failed saves and persists a successful language change', async ({page, host}) => {
+  await page.goto(host + '/?settings');
+  const app = panel(page);
+  await expect(app.getByRole('heading', {name: 'Settings', exact: true})).toBeFocused();
+  const select = app.getByRole('combobox', {name: 'Language'});
+  await expect(select).toBeEnabled();
+  await page.evaluate(() => window.mockHost.failNext('app_save_settings'));
+  await select.selectOption('zh-CN');
+  await expect(app.getByRole('alert')).toHaveText('Could not save the language.');
+  await expect(select).toHaveValue('auto');
+  await select.selectOption('zh-TW');
+  await expect(app.getByRole('status')).toContainText('語言已儲存');
+  await page.reload();
+  await expect(app.locator('html')).toHaveAttribute('lang', 'zh-TW');
+  await expect(app.getByRole('combobox', {name: '介面語言'})).toHaveValue('zh-TW');
+});
+
+test('refresh failure keeps the previous data and retry recovers', async ({page, host}) => {
+  await page.goto(host);
+  const app = panel(page);
+  await expect(status(app)).toBeVisible();
+  await page.evaluate(() => window.mockHost.failNext('app_get_state'));
+  await app.getByRole('button', {name: 'Refresh', exact: true}).click();
+  await expect(app.getByRole('alert')).toHaveText('Could not load the panel.');
+  await expect(status(app)).toBeVisible();
+  await app.getByRole('button', {name: 'Retry', exact: true}).click();
+  await expect(app.getByRole('alert')).toHaveCount(0);
+  await expect(app.getByRole('button', {name: 'Refresh', exact: true})).toBeEnabled();
+  await expect(status(app)).toBeVisible();
+});
 """
 
 F["tests/mcp-server.test.mjs"] = """import test from 'node:test';
@@ -907,6 +1209,9 @@ F["package.json"] = """{
     "build:web": "npm --prefix web run build",
     "build": "npm run build:web",
     "test": "node --test tests/*.test.mjs",
+    "ui:install": "npm --prefix web run ui:install",
+    "test:ui": "npm --prefix web run test:ui",
+    "verify": "npm run build && npm test && npm run test:ui && npm run smoke",
     "smoke": "node tests/smoke-local.mjs"
   }
 }
@@ -915,6 +1220,8 @@ F["package.json"] = """{
 F[".gitignore"] = """node_modules/
 web/node_modules/
 web/dist/
+web/test-results/
+web/playwright-report/
 .DS_Store
 *.log
 .tmp.*
@@ -929,10 +1236,36 @@ TODO：一句话价值主张。建议补充：安装步骤、入口位置、截�
 
 ```bash
 npm --prefix web install
-npm run build
-npm test
+npm run ui:install
+npm run verify
 ./install.sh
 ```
+
+提交首次安装生成的 `web/package-lock.json`。生成项目的 GitHub Actions 会安装锁定的依赖和 Chromium，然后运行 `npm run verify`。本地只修改面板时，也可以运行 `npm run build && npm run test:ui`。
+
+`web/src/ui/` 提供可复用的面板组件和设置导航。`web/ui-tests/` 使用模拟宿主和隔离的临时数据，验证构建后的 HTML、布局和交互。改动业务入口或设置内容时，把对应场景更新到测试中，并补上实际 Antigravity 的入口与返回对话验收。
+"""
+
+F[".github/workflows/verify.yml"] = """name: Verify plugin
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm --prefix web ci
+      - run: npm --prefix web run ui:install -- --with-deps
+      - run: npm run verify
 """
 
 
@@ -983,7 +1316,7 @@ def main() -> int:
             p.chmod(p.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
     print(f"已生成：{dest}")
-    print("下一步：cd 进入后执行 npm --prefix web install && npm run build && npm test，再 ./install.sh")
+    print("下一步：cd 进入后执行 npm --prefix web install && npm run ui:install && npm run verify，再 ./install.sh")
     print("同时核对：plugin.json 的 TODO、MCP/server 名冲突、references/checklist.md")
     return 0
 

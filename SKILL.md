@@ -14,7 +14,7 @@ description: 创建或升级 Antigravity 插件。提供 MCP App 脚手架、统
 
 只讨论方案时给出选型与理由。生成骨架时用脚手架并验证生成物。完整插件按下列步骤构建与验收。安装、挂载和重启须在已授权的目标环境进行。缺少宿主时可交付本地构建与测试结果，标明未完成的宿主验收。
 
-升级现有插件时，先检查现有入口、面板与 MCP 数据契约。默认以 `references/design.md` 和脚手架自带的面板样式为基准。用户主动提供设计参照时，将适用规格落实到目标项目，使它可独立构建。改版保留入口参数、筛选、详情状态和设置数据。需要对照时在临时目录生成示例。
+升级现有插件时，先检查现有入口、面板与 MCP 数据契约。默认以 `references/design.md` 和脚手架自带的面板组件为基准。用户主动提供设计参照时，将适用规格落实到目标项目，使它可独立构建。按需迁移布局、样式与测试，保留目标项目的入口参数、业务组件、筛选、详情状态和设置数据。需要对照时在临时目录生成示例。
 
 1. **只澄清影响实现或授权的问题**：解决什么问题；需要哪些形态——面板（侧栏 `aux_pane` / 整页 `global` / 对话内 inline）、Hook（`PreInvocation` / `Stop`）、对话内 Skill；有无外部 API/密钥；是否需要本地持久数据。能推断的不要问。
 2. **选型**（见下表）并一句话告知用户。
@@ -24,8 +24,8 @@ description: 创建或升级 Antigravity 插件。提供 MCP App 脚手架、统
    python3 <本技能目录>/scripts/scaffold.py <插件名> --dir <父目录> [--hook] [--skill] [--author 名]
    ```
    生成可直接构建、测试、挂载的仓库骨架（需 Node 22+、Python 3）。
-5. **实现**：先服务端（存储 → 工具），再前端，最后 Hook/Skill。遵守 `references/engineering.md`、`references/design.md`。
-6. **验证**：按 `references/checklist.md` 核对本次范围，完整验收须覆盖以下事项（构建、测试、冒烟、挂载、重启 MCP、真实打开面板看渲染）。
+5. **实现**：先服务端（存储 → 工具），再前端，最后 Hook/Skill。共用布局、卡片和操作使用 `web/src/ui/` 中的组件，业务页面按需求扩展。遵守 `references/engineering.md`、`references/design.md`。
+6. **验证**：Node 模板运行 `npm run verify`，覆盖构建、协议、浏览器 UI 和启动冒烟。修改业务入口或返回状态时更新 UI 用例。按 `references/checklist.md` 在实际宿主核对加载、导航与对话恢复，并分开报告两种环境的结果。
 7. **文档**：README 至少含价值主张、安装、入口位置、截图、隐私说明、许可证。
 8. **交付**：说明插件位置、入口、已验证项与未验证项。
 
@@ -58,3 +58,4 @@ description: 创建或升级 Antigravity 插件。提供 MCP App 脚手架、统
 - `references/design.md`：视觉与交互规范
 - `references/checklist.md`：验收清单与常见坑
 - `scripts/scaffold.py`：脚手架生成器（模板内置于脚本）
+- 生成物 `web/ui-tests/`：模拟宿主与面板回归测试，GitHub Actions 随 Node 模板生成

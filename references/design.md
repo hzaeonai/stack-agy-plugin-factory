@@ -1,6 +1,6 @@
 # 面板设计与交互
 
-本页定义通用的 Antigravity 面板样式。[脚手架](../scripts/scaffold.py)生成的 `web/src/styles/global.css` 提供主题、全宽布局、卡片和按钮，`web/src/App.tsx` 提供概览与设置的交互示例。新项目可直接使用，已有项目可按需要移植到自己的前端。样式、图标和代码由目标项目构建进单文件 HTML。
+本页定义通用的 Antigravity 面板样式。[脚手架](../scripts/scaffold.py)生成 `web/src/ui/Panel.tsx`、`web/src/styles/global.css` 和设置导航 `usePanelNavigation.ts`。直接使用 `PanelShell`、`PanelHeader`、`PanelCard` 和 `PanelAction` 搭建面板。业务页面可组合这些组件，设定自己的内容与导航。样式、图标和代码由目标项目构建进单文件 HTML。
 
 ## 颜色令牌
 

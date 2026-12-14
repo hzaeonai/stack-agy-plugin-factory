@@ -28,11 +28,11 @@
 - [ ] 三语文案完整，无硬编码中文漏在英文界面
 
 ## 验证命令
-- [ ] `npm --prefix web install && npm run build` 成功，含 TypeScript 检查，生成 `plugin/dist/app.html` 单文件。面板构建无需引用其他已安装插件的文件
-- [ ] `npm test` 全绿（含协议子进程测试）
-- [ ] `npm run smoke` 对真实本机数据只读通过
+- [ ] 首次运行 `npm --prefix web install` 与 `npm run ui:install`。提交 `web/package-lock.json`，供生成的 GitHub Actions 复现依赖
+- [ ] `npm run verify` 全绿，覆盖 TypeScript、单文件产物、协议测试、浏览器 UI 与启动冒烟。浏览器对实际尺寸、标题、主题、焦点、滚动、保存和错误恢复做断言
+- [ ] 模板的业务示例被替换时，同步调整 UI 用例的入口、设置和服务端适配，保留适用的公共行为断言
 - [ ] `./install.sh` 成功并通过启动器自检
-- [ ] 用浏览器预览验证布局、主题、面板内导航和工具交互；截图用 ego-browser 技能（Ego Lite）
+- [ ] 需要人工看预览或截图时用 ego-browser 技能（Ego Lite）
 - [ ] 重启 MCP（`RefreshMcpServers`，server 名为 `<插件>_<短名>`）后，**在真实宿主打开面板**，核对加载的安装产物、入口标题与返回对话。浏览器预览的结果单列，保留尚未实测的宿主项目
 - [ ] 重新跑内置 `plugin` 技能 Step 0 清单，确认插件及其工具出现
 

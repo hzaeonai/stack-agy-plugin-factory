@@ -65,14 +65,14 @@ git clone https://github.com/hzaeonai/stack-agy-plugin-factory ~/.agents/skills/
 python3 ~/.agents/skills/stack-agy-plugin-factory/scripts/scaffold.py my-plugin --dir ~/code --hook --skill
 cd ~/code/my-plugin
 npm --prefix web install
-npm run build
-npm test
+npm run ui:install
+npm run verify
 ./install.sh
 ```
 
 `install.sh` 会把插件软链接到 `~/.gemini/config/plugins/my-plugin`。在 Antigravity 中确认插件已启用并重启对应 MCP Server 后，即可在左侧栏或右侧辅助栏打开面板。需要 Node.js 22+ 与 Python 3。
 
-**你会得到** · 含全宽概览、独立设置、亮暗主题和三语界面的插件骨架。模板包含类型检查、协议测试和可在 Antigravity 加载的单文件面板。
+**你会得到** · 可复用的面板组件、独立设置、亮暗主题、三语界面和可在 Antigravity 加载的单文件面板。`npm run verify` 会构建并测试协议、布局和设置交互。项目自带 GitHub Actions 工作流，首次提交时包含 `web/package-lock.json` 即可复用同一套检查。
 
 ## 使用指南
 
