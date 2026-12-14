@@ -33,7 +33,7 @@ Tell your agent:
 
 > Use stack-agy-plugin-factory to build a plugin: a side panel showing this week's todos, with an automatic summary when a session ends.
 
-The agent confirms the panel type, hook and local-data needs, scaffolds the repo, then implements it and runs build, tests and a smoke check.
+The agent confirms the panel type, hook and local-data needs, scaffolds the repo, then implements it and runs build, tests and a smoke check. The factory provides its own design spec and panel styles for new and existing projects. No other plugins need to be installed.
 
 <a name="quick-start"></a>
 
@@ -58,7 +58,7 @@ Check the installation instructions against my setup and preserve my existing se
 
 ### Manual installation and usage
 
-先把本仓库放进 Agent 的技能目录（Antigravity 为 `~/.agents/skills/`），再生成插件：
+Clone the repository into your agent's skills directory (`~/.agents/skills/` for Antigravity), then generate a plugin.
 
 ```bash
 git clone https://github.com/hzaeonai/stack-agy-plugin-factory ~/.agents/skills/stack-agy-plugin-factory
@@ -72,7 +72,7 @@ npm test
 
 `install.sh` symlinks the plugin into `~/.gemini/config/plugins/my-plugin`. Enable it in Antigravity and restart its MCP server to open the panel from the left sidebar or the right aux pane. Requires Node.js 22+ and Python 3.
 
-**What you get** · One command scaffolds a buildable, testable, installable plugin repo, delivered against an acceptance checklist.
+**What you get** · A full-width overview, a dedicated settings page, light and dark themes, and a UI in three languages. The template includes type checks, protocol tests, and a single-file panel Antigravity can load.
 
 ## Documentation
 

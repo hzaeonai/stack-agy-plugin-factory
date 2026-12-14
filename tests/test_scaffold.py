@@ -1,5 +1,7 @@
 """脚手架冒烟测试：生成 → 校验文件与占位符（不依赖网络与 npm）。"""
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,6 +23,7 @@ class ScaffoldTest(unittest.TestCase):
             root = Path(d) / "acme-board"
             for rel in ["plugin/plugin.json", "plugin/mcp_config.json", "plugin/hooks.json",
                         "plugin/server/index.mjs", "plugin/bin/run-node.sh", "web/src/App.tsx",
+                        "web/src/i18n.ts", "web/src/main.tsx", "web/src/styles/global.css", "web/tsconfig.json",
                         "tests/mcp-server.test.mjs", "install.sh", "plugin/skills/acme-board/SKILL.md"]:
                 self.assertTrue((root / rel).is_file(), rel)
             self.assertEqual(json.loads((root / "plugin/plugin.json").read_text())["name"], "acme-board")
@@ -33,6 +36,26 @@ class ScaffoldTest(unittest.TestCase):
             self.assertEqual(run("x-demo", "--dir", d).returncode, 0)
             self.assertFalse((Path(d) / "x-demo/plugin/hooks.json").exists())
             self.assertNotEqual(run("x-demo", "--dir", d).returncode, 0)
+
+    def test_ui_scaffolds_without_installed_plugins(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            home = root / "home"
+            home.mkdir()
+            script = Path(shutil.copyfile(SCAFFOLD, root / "scaffold.py"))
+            result = subprocess.run(
+                [sys.executable, "-I", str(script), "standalone-ui", "--dir", str(root)],
+                cwd=root,
+                env={"HOME": str(home), "USERPROFILE": str(home), "SYSTEMROOT": os.environ.get("SYSTEMROOT", "")},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            web = root / "standalone-ui" / "web" / "src"
+            self.assertIn(".card {", (web / "styles" / "global.css").read_text())
+            self.assertIn("./styles/global.css", (web / "main.tsx").read_text())
+            self.assertIn("className=\"card\"", (web / "App.tsx").read_text())
+            self.assertEqual(list(home.iterdir()), [])
 
     def test_rejects_bad_name(self):
         with tempfile.TemporaryDirectory() as d:

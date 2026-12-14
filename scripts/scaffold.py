@@ -155,7 +155,7 @@ export function getToolsList() {
       name: 'open___SHORTSNAKE__',
       title: '__TITLE__',
       description: '打开 __TITLE__ 面板。',
-      inputSchema: { type: 'object', properties: { tab: { type: 'string', description: '可选默认页签' } } },
+      inputSchema: { type: 'object', properties: { tab: { type: 'string', enum: ['home', 'settings'] } } },
       _meta: {
         ui: { resourceUri: APP_RESOURCE_URI },
         'ui/resourceUri': APP_RESOURCE_URI,
@@ -178,7 +178,15 @@ export function getToolsList() {
       name: 'app_save_settings',
       title: '保存设置',
       description: '仅供 UI 调用：保存设置（编辑即保存）。',
-      inputSchema: { type: 'object', properties: { settings: { type: 'object' } } },
+      inputSchema: {
+        type: 'object',
+        properties: {
+          settings: {
+            type: 'object',
+            properties: { language: { type: 'string', enum: ['auto', 'en', 'zh-CN', 'zh-TW'] } }
+          }
+        }
+      },
       _meta: APP_ONLY
     }
   ];
@@ -187,7 +195,7 @@ export function getToolsList() {
 export async function handleToolCall(name, args = {}, ctx = {}) {
   const store = ctx.store;
   if (name === 'open___SHORTSNAKE__') {
-    const tab = typeof args?.tab === 'string' && args.tab.trim() ? args.tab.trim() : 'home';
+    const tab = args?.tab === 'settings' ? 'settings' : 'home';
     return {
       content: [{ type: 'text', text: '已打开 __TITLE__ 面板。' }],
       structuredContent: { initialView: 'dashboard', initialTab: tab, generatedAtMs: Date.now() }
@@ -200,7 +208,11 @@ export async function handleToolCall(name, args = {}, ctx = {}) {
     };
   }
   if (name === 'app_save_settings') {
-    const settings = store.saveSettings(args?.settings || {});
+    const language = args?.settings?.language;
+    if (language !== undefined && !['auto', 'en', 'zh-CN', 'zh-TW'].includes(language)) {
+      return { isError: true, content: [{ type: 'text', text: 'Unsupported language.' }] };
+    }
+    const settings = store.saveSettings(language === undefined ? {} : { language });
     return { content: [{ type: 'text', text: '设置已保存' }], structuredContent: { ok: true, settings } };
   }
   return { isError: true, content: [{ type: 'text', text: `未知工具：${name}` }] };
@@ -338,7 +350,8 @@ F["web/package.json"] = """{
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && mv ../plugin/dist/index.html ../plugin/dist/app.html"
+    "typecheck": "tsc --noEmit -p .",
+    "build": "npm run typecheck && vite build && mv ../plugin/dist/index.html ../plugin/dist/app.html"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "^1.0.1",
@@ -408,67 +421,246 @@ F["web/index.html"] = """<!doctype html>
 </html>
 """
 
-F["web/src/main.tsx"] = """import React from 'react';
-import { createRoot } from 'react-dom/client';
+F["web/src/i18n.ts"] = """const messages = {
+  en: {
+    refresh: 'Refresh', refreshing: 'Refreshing…', settings: 'Settings', back: 'Back to overview',
+    status: 'Panel status', updated: 'Last refreshed', empty: 'No status is available yet.',
+    loading: 'Loading…', loadError: 'Could not load the panel.', retry: 'Retry',
+    language: 'Language', auto: 'Follow Antigravity', languageHelp: 'Changes are saved automatically.',
+    saving: 'Saving…', saved: 'Language saved.', saveError: 'Could not save the language.',
+    connecting: 'Connecting to Antigravity…', connectError: 'Could not connect to Antigravity. Reopen the panel and try again.'
+  },
+  'zh-CN': {
+    refresh: '刷新', refreshing: '刷新中…', settings: '设置', back: '返回概览',
+    status: '面板状态', updated: '最近刷新', empty: '暂无状态。',
+    loading: '加载中…', loadError: '读取面板失败。', retry: '重试',
+    language: '界面语言', auto: '跟随 Antigravity', languageHelp: '更改后自动保存。',
+    saving: '保存中…', saved: '语言已保存。', saveError: '语言保存失败。',
+    connecting: '正在连接 Antigravity…', connectError: '连接 Antigravity 失败，请重新打开面板。'
+  },
+  'zh-TW': {
+    refresh: '重新整理', refreshing: '重新整理中…', settings: '設定', back: '返回總覽',
+    status: '面板狀態', updated: '最近重新整理', empty: '目前沒有狀態。',
+    loading: '載入中…', loadError: '讀取面板失敗。', retry: '重試',
+    language: '介面語言', auto: '跟隨 Antigravity', languageHelp: '變更後自動儲存。',
+    saving: '儲存中…', saved: '語言已儲存。', saveError: '語言儲存失敗。',
+    connecting: '正在連線至 Antigravity…', connectError: '無法連線至 Antigravity，請重新開啟面板。'
+  }
+};
+
+type Locale = keyof typeof messages;
+export type Language = Locale | 'auto';
+export const languages: Language[] = ['auto', 'en', 'zh-CN', 'zh-TW'];
+export const languageLabels = { en: 'English', 'zh-CN': '简体中文', 'zh-TW': '繁體中文' };
+
+export function resolveLocale(setting: Language | undefined, hostLocale?: string): Locale {
+  if (setting && setting !== 'auto' && languages.includes(setting)) return setting;
+  const tag = (hostLocale || navigator.language).trim().toLowerCase();
+  if (/^zh-(hant|tw|hk|mo)(-|$)/.test(tag)) return 'zh-TW';
+  return /^zh(-|$)/.test(tag) ? 'zh-CN' : 'en';
+}
+
+export function strings(locale: Locale) {
+  return messages[locale];
+}
+"""
+
+F["web/src/main.tsx"] = """import { createRoot } from 'react-dom/client';
 import { App as McpApp, applyDocumentTheme, applyHostStyleVariables } from '@modelcontextprotocol/ext-apps';
-import { UI } from './App';
+import { UI, type PageRequest } from './App';
+import { resolveLocale, strings } from './i18n';
 import './styles/global.css';
 
 const app = new McpApp({ name: '__NAME__', version: '0.1.0' }, {});
 const root = createRoot(document.getElementById('root')!);
+const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
+let connected = false;
+let requestedPage: PageRequest | undefined;
 
 function applyHost() {
   const ctx = app.getHostContext();
-  if (ctx?.theme) applyDocumentTheme(ctx.theme);
+  applyDocumentTheme(ctx?.theme ?? (systemTheme.matches ? 'dark' : 'light'));
   if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
 }
 
-let latest: Record<string, unknown> = {};
-const render = () => root.render(<UI app={app} initial={latest} />);
+function render() {
+  if (!connected) return;
+  const ctx = app.getHostContext();
+  // Antigravity supplies containerDimensions for conversation-inline apps.
+  const hostedPane = app.getHostVersion()?.name === 'Antigravity' && ctx?.containerDimensions === undefined;
+  root.render(<UI app={app} hostedPane={hostedPane} hostLocale={ctx?.locale} requestedPage={requestedPage} />);
+}
 
-// 先注册处理器，再 connect，避免漏通知
-app.ontoolresult = (result) => { latest = (result.structuredContent as Record<string, unknown>) || {}; render(); };
-app.onhostcontextchanged = () => applyHost();
+function requestPage(value: unknown) {
+  if (value !== 'home' && value !== 'settings') return;
+  requestedPage = { page: value };
+  render();
+}
 
-app.connect().then(() => { applyHost(); render(); }).catch((e) => {
-  root.render(<pre style={{ padding: 16 }}>连接宿主失败：{String(e)}</pre>);
+const initialLocale = resolveLocale('auto');
+const t = strings(initialLocale);
+document.documentElement.lang = initialLocale;
+systemTheme.addEventListener('change', applyHost);
+applyHost();
+root.render(<main className="app-shell"><div className="card muted" role="status">{t.connecting}</div></main>);
+
+// Register notifications before connecting.
+app.ontoolinput = ({ arguments: args }) => requestPage(args?.tab);
+app.ontoolresult = (result) => requestPage(result.structuredContent?.initialTab);
+app.onhostcontextchanged = () => { applyHost(); render(); };
+
+app.connect().then(() => {
+  connected = true;
+  applyHost();
+  render();
+}).catch(() => {
+  root.render(<main className="app-shell"><div className="card danger" role="alert">{t.connectError}</div></main>);
 });
 """
 
-F["web/src/App.tsx"] = """import { useCallback, useEffect, useState } from 'react';
+F["web/src/App.tsx"] = """import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { App } from '@modelcontextprotocol/ext-apps';
-import { RefreshCw } from 'lucide-react';
+import { ChevronLeft, RefreshCw, Settings } from 'lucide-react';
+import { languageLabels, languages, resolveLocale, strings, type Language } from './i18n';
 
-type Props = { app: App; initial: Record<string, unknown> };
-type State = { loading: boolean; error: string; data: Record<string, unknown> | null };
+type Page = 'home' | 'settings';
+export type PageRequest = { page: Page };
+type Props = { app: App; hostedPane: boolean; hostLocale?: string; requestedPage?: PageRequest };
+type Snapshot = { settings: { language: Language }; generatedAtMs: number };
+type LoadState = { loading: boolean; error: boolean; data: Snapshot | null };
+type SaveState = 'idle' | 'pending' | 'saved' | 'error';
 
-export function UI({ app, initial }: Props) {
-  const [s, setS] = useState<State>({ loading: true, error: '', data: null });
+function readLanguage(value: unknown): Language {
+  return languages.find((language) => language === value) ?? 'auto';
+}
+
+export function UI({ app, hostedPane, hostLocale, requestedPage }: Props) {
+  const [page, setPage] = useState<Page>(requestedPage?.page ?? 'home');
+  const [state, setState] = useState<LoadState>({ loading: true, error: false, data: null });
+  const [saveState, setSaveState] = useState<SaveState>('idle');
+  const settingsTrigger = useRef<HTMLButtonElement>(null);
+  const settingsHeading = useRef<HTMLHeadingElement>(null);
+  const previousPage = useRef<Page>('home');
+  const overviewScroll = useRef(0);
+  const language = readLanguage(state.data?.settings?.language);
+  const locale = resolveLocale(language, hostLocale);
+  const t = strings(locale);
+
+  useEffect(() => { document.documentElement.lang = locale; }, [locale]);
+
+  const openPage = useCallback((next: Page) => {
+    if (next === 'settings' && previousPage.current === 'home') overviewScroll.current = window.scrollY;
+    setPage(next);
+  }, []);
+
+  useEffect(() => {
+    if (requestedPage) openPage(requestedPage.page);
+  }, [requestedPage, openPage]);
+
+  useLayoutEffect(() => {
+    if (previousPage.current === page) return;
+    previousPage.current = page;
+    if (page === 'settings') {
+      window.scrollTo(0, 0);
+      settingsHeading.current?.focus({ preventScroll: true });
+    } else {
+      window.scrollTo(0, overviewScroll.current);
+      settingsTrigger.current?.focus({ preventScroll: true });
+    }
+  }, [page]);
 
   const load = useCallback(async () => {
-    setS((p) => ({ ...p, loading: true, error: '' }));
+    setState((current) => ({ ...current, loading: true, error: false }));
     try {
-      const r = await app.callServerTool({ name: 'app_get_state', arguments: {} });
-      setS({ loading: false, error: '', data: (r.structuredContent as Record<string, unknown>) || {} });
-    } catch (e) {
-      setS({ loading: false, error: String((e as Error)?.message || e), data: null });
+      const result = await app.callServerTool({ name: 'app_get_state', arguments: {} });
+      if (result.isError) throw new Error('app_get_state failed');
+      const data = (result.structuredContent as Snapshot | undefined) ?? null;
+      setState({ loading: false, error: false, data });
+    } catch {
+      setState((current) => ({ ...current, loading: false, error: true }));
     }
   }, [app]);
 
-  useEffect(() => { void load(); }, [load, initial]);
+  useEffect(() => { void load(); }, [load]);
+
+  async function saveLanguage(next: Language) {
+    setSaveState('pending');
+    try {
+      const result = await app.callServerTool({ name: 'app_save_settings', arguments: { settings: { language: next } } });
+      if (result.isError || !result.structuredContent?.settings) throw new Error('app_save_settings failed');
+      const settings = result.structuredContent.settings as Snapshot['settings'];
+      setState((current) => ({ ...current, data: current.data && { ...current.data, settings } }));
+      setSaveState('saved');
+    } catch {
+      setSaveState('error');
+    }
+  }
+
+  const loadError = state.error && (
+    <div className="status-row">
+      <p role="alert" className="danger">{t.loadError}</p>
+      <button type="button" className="btn subtle" onClick={() => void load()} disabled={saveState === 'pending'}>{t.retry}</button>
+    </div>
+  );
 
   return (
-    <main className="page">
-      <header className="bar">
-        <h1>__TITLE__</h1>
-        <button className="btn" onClick={() => void load()} disabled={s.loading}>
-          <RefreshCw size={14} /> 刷新
-        </button>
-      </header>
-      {s.loading && <div className="card muted">加载中…</div>}
-      {s.error && <div className="card danger">加载失败：{s.error}<button className="btn" onClick={() => void load()}>重试</button></div>}
-      {!s.loading && !s.error && !s.data && <div className="card muted">暂无数据</div>}
-      {s.data && <div className="card"><pre>{JSON.stringify(s.data, null, 2)}</pre></div>}
+    <main className="app-shell" aria-label="__TITLE__">
+      <div hidden={page !== 'home'}>
+        <header className="top-header">
+          {!hostedPane && <h1 className="brand-title">__TITLE__</h1>}
+          <div className="header-actions">
+            <button type="button" className="btn subtle" onClick={() => void load()} disabled={state.loading || saveState === 'pending'}>
+              <RefreshCw size={13} aria-hidden="true" />{state.loading ? t.refreshing : t.refresh}
+            </button>
+            <button type="button" className="btn subtle" ref={settingsTrigger} onClick={() => openPage('settings')}>
+              <Settings size={13} aria-hidden="true" />{t.settings}
+            </button>
+          </div>
+        </header>
+        <section className="card" aria-labelledby="status-heading">
+          <h2 id="status-heading">{t.status}</h2>
+          {state.loading && !state.data && <p role="status" className="muted">{t.loading}</p>}
+          {loadError}
+          {state.data?.generatedAtMs ? (
+            <dl className="status-row"><dt>{t.updated}</dt><dd>{new Intl.DateTimeFormat(locale, {
+              dateStyle: 'medium', timeStyle: 'short'
+            }).format(state.data.generatedAtMs)}</dd></dl>
+          ) : !state.loading && !state.error && <p className="muted">{t.empty}</p>}
+        </section>
+      </div>
+      {page === 'settings' && (
+        <section aria-labelledby="settings-heading">
+          <header className="top-header">
+            <h2 id="settings-heading" tabIndex={-1} ref={settingsHeading}>{t.settings}</h2>
+            <div className="header-actions">
+              <button type="button" className="btn subtle" onClick={() => openPage('home')}>
+                <ChevronLeft size={13} aria-hidden="true" />{t.back}
+              </button>
+            </div>
+          </header>
+          <div className="card">
+            {loadError}
+            <div className="status-row">
+              <div className="setting-label">
+                <label htmlFor="language">{t.language}</label>
+                <p className="muted" id="language-help">{t.languageHelp}</p>
+              </div>
+              <select id="language" value={language} aria-describedby="language-help"
+                disabled={state.loading || !state.data || saveState === 'pending'}
+                onChange={(event) => void saveLanguage(readLanguage(event.target.value))}>
+                {languages.map((option) => <option key={option} value={option}>
+                  {option === 'auto' ? t.auto : languageLabels[option]}
+                </option>)}
+              </select>
+            </div>
+            {state.loading && <p role="status" className="muted">{t.loading}</p>}
+            {!state.loading && !state.data && !state.error && <p className="muted">{t.empty}</p>}
+            {saveState === 'pending' && <p role="status" className="muted">{t.saving}</p>}
+            {saveState === 'saved' && <p role="status" className="muted">{t.saved}</p>}
+            {saveState === 'error' && <p role="alert" className="danger">{t.saveError}</p>}
+          </div>
+        </section>
+      )}
     </main>
   );
 }
@@ -480,18 +672,15 @@ F["web/src/styles/global.css"] = """:root {
   --bg-subtle: var(--color-background-tertiary, #f2f4f8);
   --text-main: var(--color-text-primary, #0f172a);
   --text-muted: var(--color-text-secondary, #525e70);
-  --text-faint: var(--color-text-tertiary, #94a3b8);
   --border-color: var(--color-border-primary, rgba(15, 23, 42, 0.08));
+  --border-strong: rgba(15, 23, 42, 0.14);
   --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.03);
   --accent: #6d28d9;
-  --accent-soft: rgba(109, 40, 217, 0.1);
-  --ok: #10b981;
-  --warn: #f59e0b;
-  --danger: #ef4444;
-  --danger-soft: rgba(239, 68, 68, 0.12);
+  --danger: var(--color-text-danger, #bc3037);
   --radius-lg: 16px;
   --radius-md: 11px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  color-scheme: light;
 }
 [data-theme="dark"] {
   --bg-page: var(--color-background-primary, #101217);
@@ -499,29 +688,95 @@ F["web/src/styles/global.css"] = """:root {
   --bg-subtle: var(--color-background-tertiary, #20242e);
   --text-main: var(--color-text-primary, #f1f5f9);
   --text-muted: var(--color-text-secondary, #9aa4b4);
-  --text-faint: var(--color-text-tertiary, #64748b);
   --border-color: var(--color-border-primary, rgba(255, 255, 255, 0.08));
+  --border-strong: rgba(255, 255, 255, 0.15);
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25), 0 10px 28px rgba(0, 0, 0, 0.22);
   --accent: #a78bfa;
-  --accent-soft: rgba(167, 139, 250, 0.16);
+  --danger: var(--color-text-danger, #ff9494);
+  color-scheme: dark;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; background: var(--bg-page); color: var(--text-main);
+html, body {
+  margin: 0;
+  background: var(--bg-page);
+  color: var(--text-main);
   font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif);
-  font-size: 13px; font-variant-numeric: tabular-nums; }
-.page { padding: 16px; display: grid; gap: 12px; }
-.bar { display: flex; align-items: center; justify-content: space-between; }
-.bar h1 { margin: 0; font-size: 16px; }
-.card { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card); padding: 14px; }
-.card pre { margin: 0; white-space: pre-wrap; word-break: break-all; }
+  font-size: 13px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+.app-shell { width: 100%; padding: 24px 16px 44px; }
+@media (max-width: 520px) {
+  .app-shell { padding: 16px 14px 32px; }
+}
+.top-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  min-height: 41px;
+  gap: 10px;
+  padding-bottom: 4px;
+  margin-bottom: 20px;
+}
+.header-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; justify-content: flex-end; }
+.brand-title, h2 { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  padding: 14px 20px;
+  overflow-wrap: anywhere;
+}
+.card h2 { font-size: 14px; }
+.card p { margin: 0; }
+.card > * + * { margin-top: 10px; }
+.status-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.status-row dt { color: var(--text-muted); }
+.status-row dd { margin: 0; }
+.setting-label { min-width: 0; }
+.setting-label label { font-weight: 600; }
 .muted { color: var(--text-muted); }
-.danger { background: var(--danger-soft); color: var(--danger); display: flex; gap: 8px; align-items: center; }
-.btn { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--border-color);
-  background: var(--bg-subtle); color: var(--text-main); border-radius: var(--radius-md); padding: 6px 10px;
-  cursor: pointer; transition: all 0.2s var(--ease); }
-.btn:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
-.btn:disabled { opacity: 0.6; cursor: default; }
+.danger { color: var(--danger); }
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-card);
+  color: var(--text-main);
+  border-radius: 999px;
+  height: 32px;
+  padding: 0 13px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: background-color 0.16s var(--ease), border-color 0.16s var(--ease);
+  white-space: nowrap;
+}
+.btn svg { flex: none; }
+.btn.subtle { background: var(--bg-subtle); border-color: transparent; }
+.btn:hover:not(:disabled) { border-color: var(--border-strong); background: var(--bg-subtle); }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+select {
+  min-height: 32px;
+  max-width: 100%;
+  padding-inline: 10px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  color: var(--text-main);
+  font: inherit;
+}
+.btn:focus-visible, select:focus-visible { outline: 2px solid var(--color-ring-primary, var(--accent)); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .btn { transition: none; }
+}
 """
 
 F["tests/mcp-server.test.mjs"] = """import test from 'node:test';
@@ -540,16 +795,23 @@ function rpc(requests) {
     const child = spawn(process.execPath, [path.join(root, 'plugin/server/index.mjs'), `--data-dir=${dataDir}`]);
     const out = [];
     let buf = '';
-    const timer = setTimeout(() => { child.kill(); reject(new Error('timeout')); }, 8000);
+    const timer = setTimeout(() => child.kill(), 8000);
+    child.once('error', reject);
+    child.once('close', () => {
+      clearTimeout(timer);
+      fs.rmSync(dataDir, { force: true, recursive: true });
+      if (out.length !== requests.length) reject(new Error(`Received ${out.length} of ${requests.length} responses`));
+      else resolve(out.sort((x, y) => x.id - y.id));
+    });
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (c) => {
       buf += c;
       const lines = buf.split('\\n');
       buf = lines.pop() || '';
       for (const l of lines) if (l.trim()) out.push(JSON.parse(l));
-      if (out.length >= requests.length) { clearTimeout(timer); child.kill(); resolve(out.sort((x, y) => x.id - y.id)); }
     });
     for (const r of requests) child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...r })}\\n`);
+    child.stdin.end();
   });
 }
 
@@ -570,8 +832,23 @@ test('入口工具无参返回默认视图；resources/read MIME 正确', async 
     { id: 2, method: 'resources/read', params: { uri: 'ui://__NAME__/app.html' } }
   ]);
   assert.equal(call.result.structuredContent.initialView, 'dashboard');
+  assert.equal(call.result.structuredContent.initialTab, 'home');
   assert.equal(read.result.contents[0].mimeType, 'text/html;profile=mcp-app');
   assert.ok(read.result.contents[0].text.length > 0);
+});
+
+test('设置入口可直达，语言变更持久化，非法值保留原设置', async () => {
+  const call = (id, name, args) => ({ id, method: 'tools/call', params: { name, arguments: args } });
+  const [entry, saved, invalid, snapshot] = await rpc([
+    call(1, 'open___SHORTSNAKE__', { tab: 'settings' }),
+    call(2, 'app_save_settings', { settings: { language: 'zh-TW' } }),
+    call(3, 'app_save_settings', { settings: { language: 'missing' } }),
+    call(4, 'app_get_state', {})
+  ]);
+  assert.equal(entry.result.structuredContent.initialTab, 'settings');
+  assert.equal(saved.result.structuredContent.settings.language, 'zh-TW');
+  assert.equal(invalid.result.isError, true);
+  assert.equal(snapshot.result.structuredContent.settings.language, 'zh-TW');
 });
 """
 

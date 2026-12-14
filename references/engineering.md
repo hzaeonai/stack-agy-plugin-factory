@@ -64,10 +64,12 @@ Python 方案（可选）对应：`plugin/scripts/*.py`（纯标准库实现同�
 
 ## 前端构建
 
-- `web/`：React 19 + `@modelcontextprotocol/ext-apps` + `lucide-react` + Vite 6 + `vite-plugin-singlefile`；`outDir=../plugin/dist`，`build` 末尾 `mv index.html app.html`。
+- `web/`：React 19 + `@modelcontextprotocol/ext-apps` + `lucide-react` + Vite 6 + `vite-plugin-singlefile`。构建先执行 `tsc --noEmit`，再将 Vite 单文件输出 `plugin/dist/index.html` 改名为 `app.html`。
 - 连接顺序：先注册 `ontoolinput/ontoolresult/onhostcontextchanged`，再 `app.connect()`；之后读取 `getHostContext()` 应用主题。
 - 用 `getHostCapabilities()` 决定是否展示依赖 `message`/`updateModelContext` 的按钮（global 视图没有）。
-- 数据加载：入口 `structuredContent` 只带 `initialView/initialTab` 等轻量参数，真实数据在挂载后用 `app.callServerTool('app_*')` 拉取；带"刷新"与自动轮询（可配置间隔，页面隐藏时暂停）。
+- 数据加载：入口 `structuredContent` 只带 `initialView/initialTab` 等轻量参数。真实数据在挂载后用 `app.callServerTool` 调用 app-only 工具。刷新失败保留已有数据，展示错误与重试。只有业务需要时再轮询，页面隐藏时暂停。
+- 概览与设置是模板视图。设置独立显示，概览保持挂载，存储返回所需的滚动和焦点。偏好保存以 `app_save_settings` 回执为准。工具直达与面板内按钮共用导航；业务筛选和输入草稿应有明确的状态归属。
+- Antigravity 已实测整页和辅助栏由宿主提供产品标题。生成模板使用宿主名为 `Antigravity` 且未提供 `containerDimensions` 识别这两种呈现，升级目标宿主时复核。全局返回对话由宿主负责，`requestTeardown()` 在已测的 2.40.0 无法完成此导航。
 
 ## install.sh
 
@@ -77,6 +79,7 @@ Python 方案（可选）对应：`plugin/scripts/*.py`（纯标准库实现同�
 
 - Node：`node --test tests/*.test.mjs`，覆盖 ① 纯逻辑（解析、计费/规则、合并）② 子进程拉起 server 的协议测试（initialize→tools/list→tools/call→resources/read，断言入口 `_meta`、`app` 可见性、MIME）③ `smoke-local.mjs` 对真实本机数据只读冒烟。
 - Python：`unittest` + `mock`，不发真实请求，临时目录隔离数据。
+- 工厂验证从临时目录生成新项目，执行类型检查、构建、协议测试和冒烟。浏览器可用模拟宿主测试生产 HTML 与工具回执；安装、MCP 刷新、宿主标题与会话返回另在目标版本上验收。报告注明各自覆盖范围。
 - 修 Bug 先写回归测试。
 
 ## 版本与发布
