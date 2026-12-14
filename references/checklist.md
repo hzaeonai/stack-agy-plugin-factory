@@ -28,8 +28,8 @@
 - [ ] 三语文案完整，无硬编码中文漏在英文界面
 
 ## 验证命令
-- [ ] 首次运行 `npm --prefix web install` 与 `npm run ui:install`。提交 `web/package-lock.json`，供生成的 GitHub Actions 复现依赖
-- [ ] `npm run verify` 全绿，覆盖 TypeScript、单文件产物、协议测试、浏览器 UI 与启动冒烟。浏览器对实际尺寸、标题、主题、焦点、滚动、保存和错误恢复做断言
+- [ ] 首次运行 `npm --prefix web install`，并按 `ego-browser skill` 启动 Ego Lite。提交 `web/package-lock.json`，供生成的 GitHub Actions 复现依赖
+- [ ] `npm run verify` 全绿，覆盖 TypeScript、单文件产物、协议测试、Ego Lite 浏览器 UI 与启动冒烟。浏览器对实际尺寸、标题、主题、焦点、滚动、保存和错误恢复做断言
 - [ ] 模板的业务示例被替换时，同步调整 UI 用例的入口、设置和服务端适配，保留适用的公共行为断言
 - [ ] `./install.sh` 成功并通过启动器自检
 - [ ] 需要人工看预览或截图时用 ego-browser 技能（Ego Lite）

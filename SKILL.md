@@ -25,7 +25,7 @@ description: 创建或升级 Antigravity 插件。提供 MCP App 脚手架、统
    ```
    生成可直接构建、测试、挂载的仓库骨架（需 Node 22+、Python 3）。
 5. **实现**：先服务端（存储 → 工具），再前端，最后 Hook/Skill。共用布局、卡片和操作使用 `web/src/ui/` 中的组件，业务页面按需求扩展。遵守 `references/engineering.md`、`references/design.md`。
-6. **验证**：Node 模板运行 `npm run verify`，覆盖构建、协议、浏览器 UI 和启动冒烟。修改业务入口或返回状态时更新 UI 用例。按 `references/checklist.md` 在实际宿主核对加载、导航与对话恢复，并分开报告两种环境的结果。
+6. **验证**：先运行 `ego-browser skill`，再用 Node 模板的 `npm run verify` 验证构建、协议、Ego Lite 浏览器 UI 和启动冒烟。手动预览和截图也用 Ego Lite。修改业务入口或返回状态时更新 UI 用例。按 `references/checklist.md` 在实际宿主核对加载、导航与对话恢复，并分开报告两种环境的结果。
 7. **文档**：README 至少含价值主张、安装、入口位置、截图、隐私说明、许可证。
 8. **交付**：说明插件位置、入口、已验证项与未验证项。
 

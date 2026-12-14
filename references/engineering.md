@@ -16,7 +16,7 @@
 │   └── assets/logo.svg       # 128x128，亮暗两套 prefers-color-scheme，留约 10% 边距
 ├── web/                      # React + Vite + vite-plugin-singlefile
 │   ├── src/ui/               # 通用面板组件与设置导航
-│   └── ui-tests/             # Playwright 与本地 MCP Apps 模拟宿主
+│   └── ui-tests/             # Ego Lite 本机验收、CI 回归与共用 MCP Apps 模拟宿主
 ├── tests/                    # node --test；含 mcp-server.test.mjs 与 smoke-local.mjs
 ├── .github/workflows/verify.yml # 安装锁定依赖并运行 npm run verify
 ├── assets/                   # README 截图/示意图
@@ -82,14 +82,14 @@ Python 方案（可选）对应：`plugin/scripts/*.py`（纯标准库实现同�
 
 - Node：`node --test tests/*.test.mjs`，覆盖 ① 纯逻辑（解析、计费/规则、合并）② 子进程拉起 server 的协议测试（initialize→tools/list→tools/call→resources/read，断言入口 `_meta`、`app` 可见性、MIME）③ `smoke-local.mjs` 对真实本机数据只读冒烟。
 - Python：`unittest` + `mock`，不发真实请求，临时目录隔离数据。
-- Node 模板首次运行 `npm --prefix web install` 和 `npm run ui:install`。`npm run verify` 依次运行构建、协议测试、`test:ui` 和启动冒烟。提交 `web/package-lock.json`，使生成的 CI 能用 `npm ci` 安装对应版本。GitHub Actions 可在分支保护中设为合并检查。
-- UI 测试使用 Chromium 打开 `plugin/dist/app.html`。模拟宿主监听本机临时端口，调用模板服务端并为每个用例隔离数据。断言实际布局和交互，避免逐像素截图比较。新增业务时按实际视图调整测试数据和语义定位，补上项目自己的关键状态与流程断言。
-- 工厂 CI 从空目录生成示例再运行同一套检查。真实安装、MCP 刷新、宿主标题及返回原对话仍要在目标 Antigravity 上验证，报告注明覆盖范围。
+- Node 模板首次运行 `npm --prefix web install`。按 ego-browser 技能启动 Ego Lite 后，`npm run verify` 依次运行构建、协议测试、Ego Lite 的 `test:ui` 和启动冒烟。Ego Lite 不可用时记录尚未完成的浏览器验收。
+- Ego Lite 通过本机临时端口上的模拟宿主打开构建后的 `plugin/dist/app.html`。模拟宿主调用模板服务端并隔离测试数据。新增业务时按实际视图调整测试数据和语义定位，补上关键状态与流程断言；需要截图时也用 Ego Lite。
+- GitHub Actions 在托管的 Linux runner 上通过 `npm run verify:ci` 执行 Playwright 无头回归。提交 `web/package-lock.json` 供 CI 用 `npm ci` 安装对应版本。真实安装、MCP 刷新、宿主标题及返回原对话仍须在目标 Antigravity 上验证。
 - 修 Bug 先写回归测试。
 
 ### 为旧插件补用模板与检查
 
-在临时目录生成新示例。按需迁移 `web/src/ui/` 和样式，把公共面板接入现有业务。再接入 `web/ui-tests/`、Playwright 配置、依赖和命令。调整模拟宿主的工具适配和断言，使它能验证旧项目的真实入口、设置和返回状态。检查通过后再启用 CI。
+在临时目录生成新示例。按需迁移 `web/src/ui/` 和样式，把公共面板接入现有业务。再接入 `web/ui-tests/` 和本机 Ego Lite 验证命令，按项目需要接入 CI 配置。调整模拟宿主的工具适配和断言，使它能验证旧项目的真实入口、设置和返回状态。
 
 ## 版本与发布
 

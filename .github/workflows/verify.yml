@@ -18,5 +18,5 @@ jobs:
       - working-directory: ${{ runner.temp }}/factory-check
         run: |
           npm --prefix web install --no-audit --no-fund
-          npm --prefix web run ui:install -- --with-deps
-          npm run verify
+          npm --prefix web run ui:install:ci -- --with-deps
+          npm run verify:ci

@@ -25,7 +25,8 @@ class ScaffoldTest(unittest.TestCase):
                         "plugin/server/index.mjs", "plugin/bin/run-node.sh", "web/src/App.tsx",
                         "web/src/i18n.ts", "web/src/main.tsx", "web/src/styles/global.css", "web/tsconfig.json",
                         "web/src/ui/Panel.tsx", "web/src/ui/usePanelNavigation.ts", "web/playwright.config.mjs",
-                        "web/ui-tests/mock-host.mjs", "web/ui-tests/panel.spec.mjs", ".github/workflows/verify.yml",
+                        "web/ui-tests/mock-host.mjs", "web/ui-tests/ego.mjs", "web/ui-tests/panel.spec.mjs",
+                        ".github/workflows/verify.yml",
                         "tests/mcp-server.test.mjs", "install.sh", "plugin/skills/acme-board/SKILL.md"]:
                 self.assertTrue((root / rel).is_file(), rel)
             self.assertEqual(json.loads((root / "plugin/plugin.json").read_text())["name"], "acme-board")
@@ -59,6 +60,11 @@ class ScaffoldTest(unittest.TestCase):
             self.assertIn("<PanelCard", (web / "App.tsx").read_text())
             package = json.loads((web.parents[1] / "package.json").read_text())
             self.assertIn("npm run test:ui", package["scripts"]["verify"])
+            self.assertIn("run test:ui:ci", package["scripts"]["verify:ci"])
+            web_package = json.loads((web.parent / "package.json").read_text())
+            self.assertEqual(web_package["scripts"]["test:ui"], "node ui-tests/ego.mjs")
+            workflow = (web.parents[1] / ".github/workflows/verify.yml").read_text()
+            self.assertIn("npm run verify:ci", workflow)
             self.assertEqual(list(home.iterdir()), [])
 
     def test_rejects_bad_name(self):

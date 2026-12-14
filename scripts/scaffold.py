@@ -350,8 +350,9 @@ F["web/package.json"] = """{
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "ui:install": "playwright install --only-shell chromium",
-    "test:ui": "playwright test",
+    "ui:install:ci": "playwright install --only-shell chromium",
+    "test:ui": "node ui-tests/ego.mjs",
+    "test:ui:ci": "playwright test",
     "typecheck": "tsc --noEmit -p .",
     "build": "npm run typecheck && vite build && mv ../plugin/dist/index.html ../plugin/dist/app.html"
   },
@@ -939,6 +940,148 @@ export async function startHost() {
 }
 """
 
+F["web/ui-tests/ego.mjs"] = r"""import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { startHost } from './mock-host.mjs';
+
+async function checkPanel(url, taskName) {
+  const { default: assert } = await import('node:assert/strict');
+  const task = await taskSpace(taskName);
+  try {
+    const page = task.page('p1');
+    const button = (name) => "loc=role:button[name='" + name + "']";
+    const waitForPanel = (fn, value) => page.waitForFunction(fn, value, {timeout: 8_000});
+    const waitForOverview = () => waitForPanel(() => {
+      const panel = document.querySelector('iframe').contentDocument;
+      return panel.querySelector('dt')?.textContent === 'Last refreshed';
+    });
+    const waitForFocus = async (text) => {
+      try {
+        await waitForPanel((expected) =>
+          document.querySelector('iframe').contentDocument.activeElement?.textContent === expected, text);
+      } catch (error) {
+        throw new Error('Expected panel focus on ' + text, {cause: error});
+      }
+    };
+    const checkWidth = async (selector, width) => {
+      const metrics = await page.evaluate((cardSelector) => {
+        const panel = document.querySelector('iframe').contentDocument;
+        const root = panel.documentElement;
+        const card = panel.querySelector(cardSelector);
+        const {left, right} = card.getBoundingClientRect();
+        return {left, right, width: root.clientWidth, viewport: panel.defaultView.innerWidth, scrollWidth: root.scrollWidth};
+      }, selector);
+      const gutter = width <= 520 ? 14 : 16;
+      assert.equal(metrics.viewport, width);
+      assert.ok(Math.abs(metrics.left - gutter) < 1, selector + ' left gutter');
+      assert.ok(Math.abs(metrics.width - metrics.right - gutter) < 1, selector + ' right gutter');
+      assert.ok(metrics.scrollWidth <= metrics.width + 1, selector + ' horizontal overflow');
+    };
+
+    for (const width of [320, 390, 1164, 2560]) {
+      await page.cdp('Emulation.setDeviceMetricsOverride', {width, height: 480, deviceScaleFactor: 1, mobile: false});
+      await page.goto(url + '/?mode=' + (width <= 390 ? 'aux' : 'global'));
+      await waitForOverview();
+      assert.deepEqual(await page.evaluate(() => [
+        document.querySelector('h1').textContent,
+        document.querySelector('iframe').contentDocument.querySelectorAll('h1').length
+      ]), ['__TITLE__', 0]);
+      await checkWidth('section[aria-labelledby="status-heading"]', width);
+      await page.click(button('Settings'));
+      await waitForFocus('Settings');
+      await checkWidth('section[aria-labelledby="settings-heading"] .card', width);
+      await page.click(button('Back to overview'));
+      await waitForFocus('Settings');
+      console.log('Ego Lite: overview and settings at ' + width + ' px');
+    }
+
+    await page.cdp('Emulation.setDeviceMetricsOverride', {width: 1164, height: 480, deviceScaleFactor: 1, mobile: false});
+    await page.cdp('Emulation.setEmulatedMedia', {features: [{name: 'prefers-color-scheme', value: 'dark'}]});
+    await page.goto(url + '/?mode=inline');
+    await waitForOverview();
+    await waitForPanel(() => {
+      const panel = document.querySelector('iframe').contentDocument;
+      return panel.querySelector('h1')?.textContent === '__TITLE__' && panel.documentElement.dataset.theme === 'dark';
+    });
+    await page.evaluate(() => window.mockHost.setContext({theme: 'light'}));
+    await waitForPanel(() => document.querySelector('iframe').contentDocument.documentElement.dataset.theme === 'light');
+    console.log('Ego Lite: inline title and theme');
+
+    await page.goto(url);
+    await waitForOverview();
+    await page.evaluate(() => {
+      const frame = document.querySelector('iframe');
+      const card = frame.contentDocument.querySelector('section[aria-labelledby="status-heading"]');
+      card.style.minHeight = '1600px';
+      frame.contentWindow.scrollTo(0, 240);
+    });
+    await waitForPanel(() => document.querySelector('iframe').contentWindow.scrollY === 240);
+    await page.evaluate(() => window.mockHost.newSettingsInput());
+    await waitForFocus('Settings');
+    await page.keyboard.press('Tab');
+    await waitForFocus('Back to overview');
+    await page.keyboard.press('Enter');
+    await waitForFocus('Settings');
+    await waitForPanel(() => document.querySelector('iframe').contentWindow.scrollY === 240);
+    console.log('Ego Lite: keyboard focus and scroll restoration');
+
+    await page.evaluate(() => window.mockHost.failNext('app_get_state'));
+    await page.click(button('Refresh'));
+    await waitForPanel(() => {
+      const panel = document.querySelector('iframe').contentDocument;
+      return panel.querySelector('[role="alert"]')?.textContent === 'Could not load the panel.' && Boolean(panel.querySelector('dt'));
+    });
+    await page.click(button('Retry'));
+    await waitForPanel(() => {
+      const panel = document.querySelector('iframe').contentDocument;
+      return !panel.querySelector('[role="alert"]') && panel.querySelector('dt')?.textContent === 'Last refreshed';
+    });
+    console.log('Ego Lite: refresh failure and retry');
+
+    await page.goto(url + '/?settings');
+    await waitForFocus('Settings');
+    await waitForPanel(() => document.querySelector('iframe').contentDocument.querySelector('#language')?.disabled === false);
+    await page.evaluate(() => window.mockHost.failNext('app_save_settings'));
+    await page.selectOption('#language', 'zh-CN');
+    await waitForPanel(() => {
+      const panel = document.querySelector('iframe').contentDocument;
+      return panel.querySelector('[role="alert"]')?.textContent === 'Could not save the language.' &&
+        panel.querySelector('#language').value === 'auto';
+    });
+    await page.selectOption('#language', 'zh-TW');
+    await waitForPanel(() => document.querySelector('iframe').contentDocument.querySelector('[role="status"]')?.textContent.includes('語言已儲存'));
+    await page.reload();
+    await waitForPanel(() => {
+      const panel = document.querySelector('iframe').contentDocument;
+      return panel.documentElement.lang === 'zh-TW' && panel.querySelector('#language')?.value === 'zh-TW';
+    });
+    console.log('Ego Lite: failed save and language readback');
+  } finally {
+    await task.finish({keep: []});
+  }
+}
+
+const host = await startHost();
+try {
+  const script = 'const checkPanel = ' + checkPanel.toString() + ';\nawait checkPanel(' +
+    JSON.stringify(host.url) + ', ' + JSON.stringify('Panel QA ' + randomUUID()) + ');';
+  await new Promise((resolve, reject) => {
+    const ego = spawn('ego-browser', ['nodejs'], {stdio: ['pipe', 'inherit', 'inherit'], windowsHide: true});
+    ego.once('error', (error) => reject(error.code === 'ENOENT'
+      ? new Error('Ego Lite is required. Follow the ego-browser skill to install and start it.')
+      : error));
+    ego.once('close', (code, signal) => {
+      if (code === 0) resolve();
+      else reject(new Error('Ego Lite panel verification failed (' + (signal || code) + ')'));
+    });
+    ego.stdin.on('error', (error) => { if (error.code !== 'EPIPE') reject(error); });
+    ego.stdin.end(script);
+  });
+} finally {
+  await host.close();
+}
+"""
+
 F["web/ui-tests/panel.spec.mjs"] = """import { test as base, expect } from '@playwright/test';
 import { startHost } from './mock-host.mjs';
 
@@ -1209,9 +1352,9 @@ F["package.json"] = """{
     "build:web": "npm --prefix web run build",
     "build": "npm run build:web",
     "test": "node --test tests/*.test.mjs",
-    "ui:install": "npm --prefix web run ui:install",
     "test:ui": "npm --prefix web run test:ui",
     "verify": "npm run build && npm test && npm run test:ui && npm run smoke",
+    "verify:ci": "npm run build && npm test && npm --prefix web run test:ui:ci && npm run smoke",
     "smoke": "node tests/smoke-local.mjs"
   }
 }
@@ -1236,12 +1379,12 @@ TODO：一句话价值主张。建议补充：安装步骤、入口位置、截�
 
 ```bash
 npm --prefix web install
-npm run ui:install
+ego-browser skill
 npm run verify
 ./install.sh
 ```
 
-提交首次安装生成的 `web/package-lock.json`。生成项目的 GitHub Actions 会安装锁定的依赖和 Chromium，然后运行 `npm run verify`。本地只修改面板时，也可以运行 `npm run build && npm run test:ui`。
+本机浏览器验证需要 Ego Lite。按 ego-browser 技能安装和启动后，本地只修改面板时可运行 `npm run build && npm run test:ui`。提交首次安装生成的 `web/package-lock.json`，GitHub Actions 会在托管的 Linux runner 上执行 `npm run verify:ci`。
 
 `web/src/ui/` 提供可复用的面板组件和设置导航。`web/ui-tests/` 使用模拟宿主和隔离的临时数据，验证构建后的 HTML、布局和交互。改动业务入口或设置内容时，把对应场景更新到测试中，并补上实际 Antigravity 的入口与返回对话验收。
 """
@@ -1264,8 +1407,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm --prefix web ci
-      - run: npm --prefix web run ui:install -- --with-deps
-      - run: npm run verify
+      - run: npm --prefix web run ui:install:ci -- --with-deps
+      - run: npm run verify:ci
 """
 
 
@@ -1316,7 +1459,7 @@ def main() -> int:
             p.chmod(p.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
     print(f"已生成：{dest}")
-    print("下一步：cd 进入后执行 npm --prefix web install && npm run ui:install && npm run verify，再 ./install.sh")
+    print("下一步：cd 进入后执行 npm --prefix web install，按 ego-browser 技能启动 Ego Lite，再运行 npm run verify 和 ./install.sh")
     print("同时核对：plugin.json 的 TODO、MCP/server 名冲突、references/checklist.md")
     return 0
 

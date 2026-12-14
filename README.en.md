@@ -65,14 +65,14 @@ git clone https://github.com/hzaeonai/stack-agy-plugin-factory ~/.agents/skills/
 python3 ~/.agents/skills/stack-agy-plugin-factory/scripts/scaffold.py my-plugin --dir ~/code --hook --skill
 cd ~/code/my-plugin
 npm --prefix web install
-npm run ui:install
+ego-browser skill
 npm run verify
 ./install.sh
 ```
 
 `install.sh` symlinks the plugin into `~/.gemini/config/plugins/my-plugin`. Enable it in Antigravity and restart its MCP server to open the panel from the left sidebar or the right aux pane. Requires Node.js 22+ and Python 3.
 
-**What you get** · Reusable panel components, a dedicated settings page, light and dark themes, and a single-file panel with three UI languages. `npm run verify` builds the panel and checks the protocol, responsive layout, and settings interactions. Commit `web/package-lock.json` so the included GitHub Actions workflow can run the same checks.
+**What you get** · Reusable panel components, a dedicated settings page, light and dark themes, and a single-file panel with three UI languages. Locally, `npm run verify` builds the panel, checks the protocol, and uses Ego Lite to verify the layout and settings interactions. Commit `web/package-lock.json` so the included GitHub Actions workflow can run `npm run verify:ci` on the hosted runner.
 
 ## Documentation
 
